@@ -220,3 +220,75 @@ Build a dark-mode ECS developer log console (`#0d1117` background, monospace log
 If you want to extend this spec further before handing it to your agent, let me know if you'd like:
 **Official `@elastic/ecs-pino-format` integration** added directly into the `pino-transport` wrapper so all local stdout logs in your Fastify services also emit pure ECS JSON
 **Automatic Fastify request/response hooks** (`onRequest` / `onResponse`) snippet for injecting `trace.id` (`x-request-id` / W3C `traceparent`) and `http.request.*` / `http.response.*` ECS fields into every Pino log
+
+---
+
+## Appendix — Bot thoughts & decision reasoning (vangeysel-bot, 2026-12-02, issue #1)
+
+### Scope split
+The issue asks for a "first implementation plan and/or POC". I split it: this PR
+lands the plan + rules + a **working** backend core, transport package and SSR
+scaffold (all unit/smoke/build verified), while the full log-console UI (P2) and
+the Docker acceptance run (P3) follow as separate PRs. Rationale: each increment
+is independently reviewable, and the risky part (ingestion correctness against
+the ECS mapping table) is testable without any UI.
+
+### Ingestion & storage
+- **Timestamp precedence `@timestamp > timestamp > time > now`** exactly as
+  spec'd; epoch-number `time` is treated as milliseconds (Pino's contract).
+  Parsed values are normalised to UTC ISO with milliseconds so the DateTime64(3)
+  column never sees mixed precision.
+- **Level mapping** covers numeric Pino levels 10–60 and string levels
+  (uppercased); unknown/missing → `INFO`. The ECS doc rewrite stores the
+  *normalised* level so downstream filters (`level=ERROR`) can't miss rows whose
+  source said `error`/`50`.
+- **UInt16 guard on `http_status_code`**: ClickHouse inserts reject NaN or
+  out-of-range values and would fail the whole 500-row batch, so the normalizer
+  clamps to 0..65535 — a single malformed field must cost one column value, not
+  499 other rows.
+- **`raw_ecs` keeps everything**: original payload is spread *under* the
+  canonical ECS keys, so custom fields (pino `pid`, user keys) survive the JSON
+  view while `@timestamp`/`ecs.version`/`log.level`/`service.*` are guaranteed.
+- **Buffer flush contract (500 rows / 1000 ms, SIGINT/SIGTERM drain)** with
+  in-flight coalescing so a timer tick and a size-trigger can't double-insert.
+  Failed flushes prepend the batch back (no silent loss); the unbounded-queue
+  consequence is an explicit RISK-003, not an accident.
+- **`RETENTION_DAYS` → DDL is the one string-into-SQL seam in the system**, so it
+  is validated as an integer (default 90, clamped 1..3650) before interpolation.
+  Follow-up: `ALTER TABLE ... MODIFY TTL` at startup so retention changes apply
+  to existing tables (RISK-004).
+- **Indexes**: kept `tokenbf_v1` on message/raw_ecs and `bloom_filter` on
+  trace_id. Note for expectations: tokenburst filters only materialise once parts
+  exceed `index_granularity`/min-bytes thresholds — tiny dev datasets will table
+  scan; correctness unaffected, don't benchmark TTL/indexes on toy data.
+- **`error_type` stays `LowCardinality(String)`** per spec; if custom exception
+  names push dictionary cardinality high, the fix is plain `String`, cheap in a
+  later migration.
+
+### Transport package
+- Runs on pino's worker thread (`pino-abstract-transport`, `parse:'lines'`), so
+  serialisation/batching never blocks the main loop; service stamping only
+  re-parses lines when `serviceName`/`environment` are actually configured.
+- **Deliberately lossy when the sink is down** (stderr warning + drop): a logger
+  that blocks or buffers unboundedly on a dead platform takes the emitting
+  service down with it. Bounded loss is the correct trade for an in-house log
+  pipeline; retries/backpressure belong in pino's own level controls.
+- Published name `pino-clickhouse-transport` + README example = drop-in for any
+  Fastify app; semver starts at 0.1.0 (pre-1.0 = contract may still move).
+
+### Frontend
+- Angular **22** standalone + Signals + SSR (`outputMode: server`); the spec's
+  "server.ts proxy" role is filled by the Angular-22 server entry
+  (`AngularNodeAppEngine` + express middleware) forwarding `/api/*` to
+  `API_INTERNAL_URL` with `x-api-key` passthrough — one origin, no CORS.
+- API key lives in `localStorage` behind `isPlatformBrowser` (SSR-safe) per spec;
+  XSS-readable by design for an in-house dev console — flagged, not hidden.
+- `log-api.service.ts` centralises query-param building so the P2 UI (pills,
+  trace chip, live tail) is view code only.
+
+### Ops
+- ClickHouse is **not** port-published to the host (only the backend reaches it
+  on the bridge network) — reduces the blast radius of the shared dev
+  credentials; recorded as control RISK-006.
+- Compose healthcheck uses the spec's `wget --spider` ping; backend starts only
+  after `service_healthy`.
