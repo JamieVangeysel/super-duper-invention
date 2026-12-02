@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+.angular/
+
+# Local env — never commit real secrets (RISK.md policy)
+.env
+
+# Editor/OS noise
+*.log
+.DS_Store

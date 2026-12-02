@@ -1,0 +1,58 @@
+services:
+  # ClickHouse HTTP (8123) is the only protocol used; the service is not
+  # published to the host by default (see RISK-006). Uncomment the port mapping
+  # below if you need to inspect the database from the host machine.
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-logs_db}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-logger}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-secret_password}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ulimits:
+      nofile: 262144
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [lognet]
+    # ports:
+    #   - "127.0.0.1:8123:8123"
+
+  backend:
+    build: ./backend
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      CH_URL: http://clickhouse:8123
+      CH_DB: ${CLICKHOUSE_DB:-logs_db}
+      CH_USER: ${CLICKHOUSE_USER:-logger}
+      CH_PASSWORD: ${CLICKHOUSE_PASSWORD:-secret_password}
+      LOG_API_KEY: ${LOG_API_KEY:-dev-api-key}
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    networks: [lognet]
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "4000:4000"
+    environment:
+      PORT: "4000"
+      API_INTERNAL_URL: http://backend:3000
+    depends_on:
+      - backend
+    networks: [lognet]
+
+networks:
+  lognet:
+    driver: bridge
+
+volumes:
+  clickhouse_data:

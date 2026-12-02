@@ -1,0 +1,121 @@
+<main class="console">
+  <header class="topbar">
+    <h1>ECS Log Explorer</h1>
+    <label class="apikey">
+      API key
+      <input
+        type="password"
+        [ngModel]="apiKey()"
+        (ngModelChange)="onApiKeyChange($event)"
+        placeholder="LOG_API_KEY"
+        autocomplete="off"
+      />
+    </label>
+    <button class="tail" [class.on]="liveTail()" (click)="toggleTail()">
+      Live tail {{ liveTail() ? 'ON' : 'OFF' }}
+    </button>
+  </header>
+
+  <section class="toolbar">
+    <input
+      class="search"
+      type="search"
+      [ngModel]="search()"
+      (ngModelChange)="onSearchInput($event)"
+      (keyup.enter)="applySearch()"
+      placeholder="Search message, error and raw ECS JSON…"
+    />
+    <nav class="pills">
+      @for (lvl of levels; track lvl) {
+        <button
+          class="pill lvl-{{ lvl }}"
+          [class.active]="level() === lvl"
+          [attr.aria-pressed]="level() === lvl"
+          (click)="setLevel(lvl)"
+        >{{ lvl }}</button>
+      }
+    </nav>
+    <select [ngModel]="service()" (ngModelChange)="onServiceChange($event)">
+      <option value="">All services</option>
+      @for (svc of services(); track svc) {
+        <option [value]="svc">{{ svc }}</option>
+      }
+    </select>
+    @if (traceId()) {
+      <button class="chip" (click)="clearTrace()" title="Clear trace filter">
+        trace.id: {{ shortHash(traceId()) }} ✕
+      </button>
+    }
+    @if (loading()) { <span class="muted">loading…</span> }
+  </section>
+
+  @if (error()) { <p class="error">{{ error() }}</p> }
+
+  <section class="table-wrap">
+    <table class="logs">
+      <thead>
+        <tr>
+          <th>@timestamp (UTC)</th>
+          <th>level</th>
+          <th>service</th>
+          <th>http</th>
+          <th>trace</th>
+          <th>message</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track rowKey(row)) {
+          <tr class="log-row" [class.error]="row.log_level === 'ERROR' || row.log_level === 'FATAL'"
+              (click)="toggleRow(row)">
+            <td class="mono ts">{{ row.timestamp }}</td>
+            <td><span class="badge lvl-{{ row.log_level }}">{{ row.log_level }}</span></td>
+            <td>{{ row.service_name }}</td>
+            <td>
+              @if (row.http_method || row.http_status_code) {
+                <span class="badge http">{{ row.http_method }} {{ row.http_status_code }}</span>
+              }
+            </td>
+            <td>
+              @if (row.trace_id) {
+                <button class="trace mono" title="Filter by this trace"
+                        (click)="$event.stopPropagation(); filterByTrace(row.trace_id)">
+                  {{ shortHash(row.trace_id) }}
+                </button>
+              }
+            </td>
+            <td class="msg">{{ row.message }}</td>
+          </tr>
+          @if (isExpanded(row)) {
+            <tr class="drawer">
+              <td colspan="6">
+                @if (row.error_stack_trace) {
+                  <pre class="stack mono">{{ row.error_stack_trace }}</pre>
+                }
+                <div class="tabs">
+                  <button [class.active]="activeTab() === 'structured'"
+                          (click)="activeTab.set('structured')">Structured ECS fields</button>
+                  <button [class.active]="activeTab() === 'raw'"
+                          (click)="activeTab.set('raw')">Raw ECS JSON</button>
+                  <button class="copy" (click)="copyJson(row)">Copy JSON</button>
+                </div>
+                @if (activeTab() === 'raw') {
+                  <pre class="json mono">{{ rawJson(row) }}</pre>
+                } @else {
+                  <div class="kv mono">
+                    <div><b>service</b> {{ row.service_name }} / {{ row.service_environment }}</div>
+                    <div><b>host</b> {{ row.host_name || '—' }}</div>
+                    <div><b>trace/span</b> {{ row.trace_id || '—' }} / {{ row.span_id || '—' }}</div>
+                    <div><b>http</b> {{ row.http_method || '—' }} {{ row.http_status_code || '' }} {{ row.url_path }}</div>
+                    <div><b>error</b> {{ row.error_type || '—' }} {{ row.error_message }}</div>
+                  </div>
+                }
+              </td>
+            </tr>
+          }
+        } @empty {
+          <tr><td colspan="6" class="muted empty">No logs. Set an API key and send some.</td></tr>
+        }
+      </tbody>
+    </table>
+  </section>
+</main>
