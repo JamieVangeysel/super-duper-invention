@@ -1,0 +1,9 @@
+# Keep the build context minimal and honest (issue #3):
+# the multi-stage Dockerfile compiles from src/ — host artifacts must never
+# ride along.
+node_modules
+dist
+.env
+.env.*
+*.log
+.angular

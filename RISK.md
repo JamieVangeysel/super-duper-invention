@@ -19,8 +19,12 @@ Mitigation, Revisit by.
 - **Impact:** Anyone on the compose network (or holding the dev key) can ingest
   arbitrary logs and read all logs across services.
 - **Mitigation:** `.env` is gitignored; compose keeps ClickHouse unpublished to
-  the host. Backend compares the key with Fastify header lookup — move to a
-  constant-time compare and per-tenant keys before any multi-team use.
+  the host. Since the issue #3 compose hardening, `CLICKHOUSE_PASSWORD` and
+  `LOG_API_KEY` use `${VAR:?…}` required interpolation: `docker compose`
+  refuses to start unless a deliberately created `.env` sets them — the
+  defaults above can no longer run by omission. Backend compares the key with
+  Fastify header lookup — move to a constant-time compare and per-tenant keys
+  before any multi-team use.
 - **Revisit by:** first deployment outside localhost.
 
 ## RISK-002 — Bot commits cannot be cryptographically signed
