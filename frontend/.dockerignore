@@ -1,0 +1,9 @@
+# The frontend Dockerfile build stage does `COPY . .` — without this file the
+# host's node_modules (glibc builds, hundreds of MB) and any local .env would
+# enter the build context of every deploy (issue #3).
+node_modules
+dist
+.angular
+.env
+.env.*
+*.log

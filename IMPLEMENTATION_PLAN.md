@@ -37,7 +37,7 @@ history one floor down for no benefit.
 | P1b | pino-clickhouse-transport package (worker transport, NDJSON batches, service stamping) | **this PR** (smoke-tested end to end) |
 | P1c | Frontend: Angular 22 SSR scaffold, API proxy in server.ts, `log-api.service.ts` typed client | **this PR** (builds clean; UI features pending) |
 | P2 | Frontend log console: auth bar (localStorage + `isPlatformBrowser`), filter toolbar (debounced search, level pills, service dropdown, trace-id chip), live tail (2.5s poll, pause on inspect), dark table (#0d1117), row drawer with stack-trace block + ECS/raw tabs + copy JSON | next PR |
-| P3 | Docker orchestration verification: `docker compose up -d --build`, spec's acceptance curls (raw-Pino NDJSON + ECS JSON ingest → GET round-trip → SSR render) | next PR — **this host has no Docker**, see Open items |
+| P3 | Docker orchestration verification: `docker compose up -d --build`, spec's acceptance curls (raw-Pino NDJSON + ECS JSON ingest → GET round-trip → SSR render) | compose made `.env`-driven for issue #3 (required secrets, backend healthcheck gate, `.dockerignore`s, `NG_ALLOWED_HOSTS`); **stack verified running as native processes** with the compose env contract — ingest (both formats), auth, query round-trip, TTL, SSR render and `/api` proxy all pass; the literal `docker compose up` run remains the maintainer's manual gate — **this host has no Docker**, see Open items |
 | P4 | Hardening: buffer max-queue (RISK-003), `ALTER TABLE MODIFY TTL` on startup (RISK-004), constant-time key compare, body-size/rate limits, CI (typecheck+test+build per package) | follow-up |
 | P5 | Optional spec follow-ups section 6: `@elastic/ecs-pino-format` inside the transport; Fastify request hooks injecting `trace.id` (W3C traceparent) + `http.*` ECS fields | awaiting maintainer pick |
 
@@ -76,6 +76,16 @@ history one floor down for no benefit.
 7. **Transport drops batches on upstream failure (stderr warning)** — a logging
    pipeline that blocks or grows unboundedly when its sink is down takes the app
    down with it; lossy-but-bounded is the deliberate choice at this stage.
+8. **`.env` is the configuration gate for the stack (issue #3)** — secrets use
+   required interpolation (`${VAR:?…}`) so compose aborts without a `.env`
+   rather than booting on defaults; internal URLs (`CH_URL`,
+   `API_INTERNAL_URL`) are `.env`-overridable with the compose-internal
+   defaults preserved; the frontend now waits on a backend `service_healthy`
+   gate backed by the public `/health` ClickHouse ping (decision 6). The
+   frontend also gets `NG_ALLOWED_HOSTS` (default `localhost`): the built
+   Angular SSR server ships an empty host allowlist and answered HTTP 400 for
+   every page request until the browser-facing host was configured — found
+   by running the real `dist/frontend/server/server.mjs` natively.
 
 ## Open items / maintainer questions (also posted on issue #1)
 

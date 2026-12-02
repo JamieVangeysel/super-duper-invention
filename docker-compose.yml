@@ -1,3 +1,13 @@
+# Full-stack deployment for the ECS/Pino log platform (issue #3).
+#
+# Configuration contract: `.env` is the single source of tunables — copy
+# `.env.example` to `.env` (compose loads it automatically from this
+# directory; use `--env-file <path>` to point elsewhere).
+#
+# Secrets (CLICKHOUSE_PASSWORD, LOG_API_KEY) use REQUIRED interpolation
+# (${VAR:?…}): docker compose refuses to render/start without them, so the
+# RISK-001 dev defaults can never run unnoticed. Everything else has a dev
+# default and is still overridable from .env.
 services:
   # ClickHouse HTTP (8123) is the only protocol used; the service is not
   # published to the host by default (see RISK-006). Uncomment the port mapping
@@ -7,7 +17,7 @@ services:
     environment:
       CLICKHOUSE_DB: ${CLICKHOUSE_DB:-logs_db}
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:-logger}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-secret_password}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD is required - create .env from .env.example}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     ulimits:
       nofile: 262144
@@ -28,15 +38,24 @@ services:
       - "3000:3000"
     environment:
       PORT: "3000"
-      CH_URL: http://clickhouse:8123
+      CH_URL: ${CH_URL:-http://clickhouse:8123}
       CH_DB: ${CLICKHOUSE_DB:-logs_db}
       CH_USER: ${CLICKHOUSE_USER:-logger}
-      CH_PASSWORD: ${CLICKHOUSE_PASSWORD:-secret_password}
-      LOG_API_KEY: ${LOG_API_KEY:-dev-api-key}
+      CH_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD is required - create .env from .env.example}
+      LOG_API_KEY: ${LOG_API_KEY:?LOG_API_KEY is required - create .env from .env.example}
       RETENTION_DAYS: ${RETENTION_DAYS:-90}
     depends_on:
       clickhouse:
         condition: service_healthy
+    healthcheck:
+      # /health is public by design and pings ClickHouse (IMPLEMENTATION_PLAN
+      # decision 6) — it is what makes the frontend's service_healthy gate
+      # meaningful: "backend up" means "storage reachable".
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
     networks: [lognet]
 
   frontend:
@@ -45,9 +64,15 @@ services:
       - "4000:4000"
     environment:
       PORT: "4000"
-      API_INTERNAL_URL: http://backend:3000
+      API_INTERNAL_URL: ${API_INTERNAL_URL:-http://backend:3000}
+      # Angular SSR host-allowlist (anti-SSRF). With the built-in default
+      # (empty) the server answers HTTP 400 for *every* page request, so the
+      # browser-facing host must be listed here. Comma-separated hostnames,
+      # no port. Add your real hostname/domains via .env.
+      NG_ALLOWED_HOSTS: ${NG_ALLOWED_HOSTS:-localhost}
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks: [lognet]
 
 networks:
