@@ -1,1 +1,29 @@
-/* You can add global styles to this file, and also import other style files */
+/* Global theme — dark ECS developer log console (#0d1117), notes.md §4. */
+
+:root {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: #0d1117;
+  color: #e6edf3;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+a {
+  color: #58a6ff;
+}
+
+::selection {
+  background: rgba(88, 166, 255, 0.35);
+}
