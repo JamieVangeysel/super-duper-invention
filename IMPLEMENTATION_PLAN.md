@@ -36,12 +36,12 @@ history one floor down for no benefit.
 | P1 | Backend: ClickHouse schema+TTL, Pino/ECS normalizer, batch buffer, NDJSON/JSON ingest, query/services/health endpoints, API-key auth | **this PR** (unit-tested; not yet run against live ClickHouse) |
 | P1b | pino-clickhouse-transport package (worker transport, NDJSON batches, service stamping) | **this PR** (smoke-tested end to end) |
 | P1c | Frontend: Angular 22 SSR scaffold, API proxy in server.ts, `log-api.service.ts` typed client | **this PR** (builds clean; UI features pending) |
-| P2 | Frontend log console: auth bar (localStorage + `isPlatformBrowser`), filter toolbar (debounced search, level pills, service dropdown, trace-id chip), live tail (2.5s poll, pause on inspect), dark table (#0d1117), row drawer with stack-trace block + ECS/raw tabs + copy JSON | next PR |
+| P2 | Frontend log console: auth bar (localStorage + `isPlatformBrowser`), filter toolbar (debounced search, level pills, service dropdown, trace-id chip), live tail (2.5s poll, pause on inspect), dark table (#0d1117), row drawer with stack-trace block + ECS/raw tabs + copy JSON | **this PR** (styled + full structured-fields tab; unit tests added, 14/14 green; visual pass pending maintainer) |
 | P3 | Docker orchestration verification: `docker compose up -d --build`, spec's acceptance curls (raw-Pino NDJSON + ECS JSON ingest → GET round-trip → SSR render) | next PR — **this host has no Docker**, see Open items |
 | P4 | Hardening: buffer max-queue (RISK-003), `ALTER TABLE MODIFY TTL` on startup (RISK-004), constant-time key compare, body-size/rate limits, CI (typecheck+test+build per package) | follow-up |
 | P5 | Optional spec follow-ups section 6: `@elastic/ecs-pino-format` inside the transport; Fastify request hooks injecting `trace.id` (W3C traceparent) + `http.*` ECS fields | awaiting maintainer pick |
 
-## Verification done in this PR (2026-12-02, Node 26 host)
+## Verification done in this PR (2026-12-02, Node 26 host) — P0/P1 (PR #2)
 
 - `backend`: `npm test` → 7/7 pass (normalizer: raw-Pino/ECS/dot-notation/fallbacks;
   buffer: size-flush, drain, failed-insert re-queue). `npm run build` (tsc strict) clean.
@@ -52,6 +52,27 @@ history one floor down for no benefit.
 - Not verified here (honest gap): the compose stack and the spec's four
   acceptance criteria need Docker, which is absent on this machine — tracked as
   the Open-items question on issue #1.
+
+## Verification done in the P2 PR (2026-12-03, same host) — log console
+
+- `npx ng build` clean; component CSS inside the 4 kB warn / 8 kB error budget;
+  dark-theme tokens confirmed present in the production bundle
+  (`#0d1117` in `styles-*.css`, level palette + `color-mix` in component styles).
+- Frontend unit-test harness **added in this PR**: `@angular/build:unit-test`
+  (vitest, jsdom via `vitest.config.ts` runnerConfig — no system browser needed).
+  The project previously had no `test` target at all; `vitest`+`jsdom` are new
+  devDependencies.
+- `npm test` → **14/14** across 2 files: `LogApiService` contract (exact routes,
+  `x-api-key` header, empty filters never sent) and console behavior (key
+  restore from localStorage, no-key guard, 401→actionable message, services
+  fetch failure cannot hide loaded rows, key change re-populates services,
+  300 ms search debounce, 2.5 s tail poll with pause-while-inspecting,
+  raw_ecs flattened to sorted dot-notation with depth/size guards, pretty JSON
+  + clipboard feedback, level/http-4xx/5xx badge classes, stack + drawer keys).
+- Not verified here (honest gap, unchanged): real-browser *visual* pass — the
+  system Chromium on this host can't start (missing `libatk`), so styling was
+  verified by bundle inspection + unit-level class/DOM assertions, not pixels.
+  Compose acceptance is still the maintainer's Docker gate (Open items 1).
 
 ## Key decision reasoning (full version: appendix in notes.md)
 

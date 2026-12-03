@@ -1,0 +1,317 @@
+/* ECS log console styling — notes.md §4 (dark #0d1117, monospace table,
+   color-coded level badges, trace chips, red stack traces, drawer tabs).
+   Kept lean: angular.json budgets anyComponentStyle at 4kB warn / 8kB error. */
+
+:host {
+  display: block;
+}
+
+.console {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 16px 20px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mono {
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+}
+
+.muted {
+  color: #8b949e;
+}
+
+/* Level palette (shared by pills and badges) */
+.lvl-ALL   { --c: #e6edf3; }
+.lvl-FATAL { --c: #bc8cff; }
+.lvl-ERROR { --c: #f85149; }
+.lvl-WARN  { --c: #d29922; }
+.lvl-INFO  { --c: #58a6ff; }
+.lvl-DEBUG { --c: #39c5cf; }
+.lvl-TRACE { --c: #8b949e; }
+
+/* Top bar */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.topbar h1 {
+  font-size: 1rem;
+  margin: 0;
+  letter-spacing: 0.02em;
+  color: #e6edf3;
+}
+
+.apikey {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: #8b949e;
+  margin-left: auto;
+}
+
+.apikey input,
+.toolbar select,
+.toolbar .search {
+  background: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  color: #e6edf3;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+}
+
+.apikey input {
+  width: 180px;
+}
+
+.tail {
+  background: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  color: #8b949e;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.tail.on {
+  color: #0d1117;
+  background: #3fb950;
+  border-color: #3fb950;
+  font-weight: 600;
+}
+
+/* Filter toolbar */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.toolbar .search {
+  flex: 1 1 320px;
+}
+
+.pills {
+  display: flex;
+  gap: 4px;
+}
+
+.pill {
+  background: transparent;
+  border: 1px solid #30363d;
+  border-radius: 999px;
+  color: #8b949e;
+  padding: 4px 10px;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.pill:hover {
+  color: var(--c, #e6edf3);
+}
+
+.pill.active {
+  color: var(--c, #e6edf3);
+  border-color: var(--c, #e6edf3);
+  background: color-mix(in srgb, var(--c, #e6edf3) 14%, transparent);
+  font-weight: 600;
+}
+
+.chip {
+  background: rgba(88, 166, 255, 0.12);
+  border: 1px solid rgba(88, 166, 255, 0.5);
+  color: #58a6ff;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+/* Log table */
+.table-wrap {
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  overflow: auto;
+  max-height: calc(100vh - 190px);
+  background: #0d1117;
+}
+
+table.logs {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #161b22;
+  color: #8b949e;
+  text-align: left;
+  font-weight: 600;
+  padding: 8px 12px;
+  border-bottom: 1px solid #30363d;
+  white-space: nowrap;
+}
+
+tbody td {
+  padding: 6px 12px;
+  border-bottom: 1px solid #21262d;
+  vertical-align: top;
+}
+
+tr.log-row {
+  cursor: pointer;
+}
+
+tr.log-row:hover td {
+  background: #161b22;
+}
+
+tr.log-row.error td {
+  background: rgba(248, 81, 73, 0.05);
+}
+
+.ts {
+  color: #8b949e;
+  white-space: nowrap;
+}
+
+.msg {
+  color: #e6edf3;
+  word-break: break-word;
+}
+
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--c, #8b949e);
+  background: color-mix(in srgb, var(--c, #8b949e) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c, #8b949e) 45%, transparent);
+}
+
+.badge.http {
+  --c: #8b949e;
+}
+
+.badge.http-4xx {
+  --c: #d29922;
+}
+
+.badge.http-5xx {
+  --c: #f85149;
+}
+
+button.trace {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: #58a6ff;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+/* Row drawer */
+tr.drawer > td {
+  background: #11161d;
+  padding: 14px 18px;
+}
+
+.stack {
+  background: rgba(248, 81, 73, 0.08);
+  border-left: 3px solid #f85149;
+  color: #ffa198;
+  padding: 10px 12px;
+  border-radius: 0 6px 6px 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.75rem;
+  margin: 0 0 12px;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.tabs button {
+  background: transparent;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  color: #8b949e;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.tabs button.active {
+  color: #58a6ff;
+  border-color: #58a6ff;
+}
+
+.tabs .copy {
+  margin-left: auto;
+}
+
+pre.json {
+  background: #010409;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  padding: 12px;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 400px;
+  overflow: auto;
+  margin: 0;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 18px;
+  font-size: 0.75rem;
+}
+
+.kv b {
+  color: #8b949e;
+  font-weight: 600;
+  text-align: right;
+}
+
+.kv span {
+  color: #e6edf3;
+  word-break: break-all;
+}
+
+/* Status strip */
+.error {
+  color: #f85149;
+  background: rgba(248, 81, 73, 0.1);
+  border: 1px solid rgba(248, 81, 73, 0.4);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  margin: 0;
+}
+
+.empty {
+  text-align: center;
+  padding: 32px;
+}

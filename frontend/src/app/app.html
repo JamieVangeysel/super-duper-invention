@@ -72,7 +72,9 @@
             <td>{{ row.service_name }}</td>
             <td>
               @if (row.http_method || row.http_status_code) {
-                <span class="badge http">{{ row.http_method }} {{ row.http_status_code }}</span>
+                <span class="badge http"
+                      [class.http-4xx]="row.http_status_code >= 400 && row.http_status_code < 500"
+                      [class.http-5xx]="row.http_status_code >= 500">{{ row.http_method }} {{ row.http_status_code }}</span>
               }
             </td>
             <td>
@@ -96,17 +98,15 @@
                           (click)="activeTab.set('structured')">Structured ECS fields</button>
                   <button [class.active]="activeTab() === 'raw'"
                           (click)="activeTab.set('raw')">Raw ECS JSON</button>
-                  <button class="copy" (click)="copyJson(row)">Copy JSON</button>
+                  <button class="copy" (click)="copyJson(row)">{{ copied() ? 'Copied ✓' : 'Copy JSON' }}</button>
                 </div>
                 @if (activeTab() === 'raw') {
                   <pre class="json mono">{{ rawJson(row) }}</pre>
                 } @else {
                   <div class="kv mono">
-                    <div><b>service</b> {{ row.service_name }} / {{ row.service_environment }}</div>
-                    <div><b>host</b> {{ row.host_name || '—' }}</div>
-                    <div><b>trace/span</b> {{ row.trace_id || '—' }} / {{ row.span_id || '—' }}</div>
-                    <div><b>http</b> {{ row.http_method || '—' }} {{ row.http_status_code || '' }} {{ row.url_path }}</div>
-                    <div><b>error</b> {{ row.error_type || '—' }} {{ row.error_message }}</div>
+                    @for (field of structuredFields(row); track field[0]) {
+                      <b>{{ field[0] }}</b><span>{{ field[1] }}</span>
+                    }
                   </div>
                 }
               </td>
