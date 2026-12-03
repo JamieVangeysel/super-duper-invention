@@ -3,6 +3,7 @@ import type { ClickHouseClient } from '@clickhouse/client';
 import type { BackendConfig, NormalizedLogRow } from './db.js';
 import type { LogBuffer } from './buffer.js';
 import { normalizeLogEntry } from './normalizer.js';
+import { keyEquals } from './auth.js';
 
 interface QueryParams {
   q?: string;
@@ -14,11 +15,12 @@ interface QueryParams {
   limit?: string;
 }
 
-/** Register API key auth for every /api/* route (health stays public). */
+/** Register API key auth for every /api/* route (health stays public).
+ *  The comparison is constant-time over SHA-256 digests (P4, RISK-001). */
 export function registerAuthHook(app: FastifyInstance, config: BackendConfig): void {
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api/')) return;
-    if (request.headers['x-api-key'] !== config.apiKey) {
+    if (!keyEquals(request.headers['x-api-key'], config.apiKey)) {
       await reply.code(401).send({ error: 'Unauthorized' });
     }
   });

@@ -28,6 +28,11 @@ export interface BackendConfig {
   chPassword: string;
   apiKey: string;
   retentionDays: number;
+  /** LogBuffer queue ceiling (BUFFER_MAX_QUEUE env, RISK-003). */
+  bufferMaxQueue: number;
+  /** Requests per window per client IP on /api/*; 0 disables (P4). */
+  rateLimitMax: number;
+  rateLimitWindowMs: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): BackendConfig {
@@ -37,6 +42,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BackendConfig 
     Number.isFinite(rawRetention) && rawRetention > 0 && rawRetention <= 3650
       ? rawRetention
       : 90;
+  // P4/RISK-003: the queue ceiling gets the same validated-integer treatment
+  // as RETENTION_DAYS, so an env typo can never produce a NaN or absurd cap.
+  const rawMaxQueue = Number.parseInt(env.BUFFER_MAX_QUEUE ?? '50000', 10);
+  const bufferMaxQueue =
+    Number.isFinite(rawMaxQueue) && rawMaxQueue >= 1_000 && rawMaxQueue <= 5_000_000
+      ? rawMaxQueue
+      : 50_000;
+  const rawRateMax = Number.parseInt(env.RATE_LIMIT_MAX ?? '600', 10);
+  const rateLimitMax = Number.isFinite(rawRateMax) && rawRateMax >= 0 ? rawRateMax : 600;
+  const rawWindowMs = Number.parseInt(env.RATE_LIMIT_WINDOW_MS ?? '60000', 10);
+  const rateLimitWindowMs =
+    Number.isFinite(rawWindowMs) && rawWindowMs >= 1_000 && rawWindowMs <= 3_600_000
+      ? rawWindowMs
+      : 60_000;
   return {
     port: Number.parseInt(env.PORT ?? '3000', 10),
     chUrl: env.CH_URL ?? 'http://localhost:8123',
@@ -45,6 +64,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BackendConfig 
     chPassword: env.CH_PASSWORD ?? 'secret_password',
     apiKey: env.LOG_API_KEY ?? 'dev-api-key',
     retentionDays,
+    bufferMaxQueue,
+    rateLimitMax,
+    rateLimitWindowMs,
   };
 }
 
@@ -60,9 +82,16 @@ export function createDb(config: BackendConfig): ClickHouseClient {
 
 /**
  * Creates the ECS table from notes.md section 2. IF-NOT-EXISTS makes
- * startup idempotent. TTL lives directly on the MergeTree table.
+ * startup idempotent. The TTL lives on the MergeTree table itself, and is
+ * additionally re-applied with ALTER MODIFY TTL on every startup so a later
+ * RETENTION_DAYS change also reaches an already-existing table (RISK-004).
  */
 export async function initSchema(client: ClickHouseClient, retentionDays: number): Promise<void> {
+  // Belt-and-braces: loadConfig clamps, but the value is interpolated into
+  // SQL, so the DDL path itself refuses anything that is not a safe integer.
+  if (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > 3650) {
+    throw new RangeError(`retentionDays must be an integer in 1..3650, got ${retentionDays}`);
+  }
   const ddl = `
 CREATE TABLE IF NOT EXISTS logs (
     timestamp DateTime64(3, 'UTC'),
@@ -90,4 +119,11 @@ ORDER BY (service_name, log_level, timestamp)
 TTL toDateTime(timestamp) + INTERVAL ${retentionDays} DAY DELETE
 SETTINGS index_granularity = 8192;`;
   await client.command({ query: ddl });
+  // RISK-004: CREATE TABLE IF NOT EXISTS only bakes the TTL in at table
+  // creation, so changing RETENTION_DAYS later would silently not apply to
+  // an existing table. ALTER ... MODIFY TTL is metadata-only and idempotent;
+  // running it on every startup makes the configured retention authoritative.
+  await client.command({
+    query: `ALTER TABLE logs MODIFY TTL toDateTime(timestamp) + INTERVAL ${retentionDays} DAY`,
+  });
 }

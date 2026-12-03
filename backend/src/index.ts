@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import { createDb, initSchema, loadConfig } from './db.js';
 import { LogBuffer } from './buffer.js';
 import { registerAuthHook, registerRoutes } from './routes.js';
+import { FixedWindowRateLimiter, registerRateLimitHook } from './rate-limit.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -35,8 +36,16 @@ async function main(): Promise<void> {
     },
   );
 
-  const buffer = new LogBuffer(client);
+  const buffer = new LogBuffer(client, { maxQueueSize: config.bufferMaxQueue });
   buffer.start();
+
+  // Rate-limit BEFORE auth so over-limit clients never reach the key
+  // comparison (P4; RATE_LIMIT_MAX=0 disables for trusted LANs).
+  const limiter = new FixedWindowRateLimiter({
+    max: config.rateLimitMax,
+    windowMs: config.rateLimitWindowMs,
+  });
+  registerRateLimitHook(app, limiter);
 
   registerAuthHook(app, config);
   registerRoutes(app, client, buffer);
@@ -44,6 +53,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string) => {
     app.log.info?.(`received ${signal}, flushing buffer (${buffer.pending} rows)...`);
     buffer.stop();
+    limiter.stop();
     try {
       await buffer.flush();
     } catch (err) {

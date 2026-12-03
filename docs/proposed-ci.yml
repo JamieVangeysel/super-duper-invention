@@ -1,0 +1,68 @@
+# Proposed CI workflow (IMPLEMENTATION_PLAN.md P4, issue #1).
+#
+# This file deliberately lives under docs/ instead of .github/workflows/:
+# GitHub refuses to let App/bot identities create or update workflow files
+# without the `workflows` permission (vangeysel-bot lacks it), so the bot
+# cannot open a PR that contains .github/workflows/*. Maintainer action:
+# move this file to .github/workflows/ci.yml (content is ready as-is) and
+# commit it under your own identity.
+#
+# Scope: typecheck + test + build per package, exactly as scoped in the plan
+# (P4). Frontend `ng test` needs the unit-test harness from PR #5 — until
+# that merges, the frontend job only builds.
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run build # tsc strict = the typecheck gate
+      - run: npm test
+
+  transport:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pino-transport
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pino-transport/package-lock.json
+      - run: npm ci
+      - run: npm test # builds first, then runs the end-to-end smoke
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx ng build
+      # Uncomment after PR #5 (unit-test harness) merges:
+      # - run: npx ng test --no-watch
