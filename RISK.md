@@ -22,6 +22,10 @@ Mitigation, Revisit by.
   the host. Backend compares the key with Fastify header lookup — move to a
   constant-time compare and per-tenant keys before any multi-team use.
 - **Revisit by:** first deployment outside localhost.
+- **Update (2026-12-03, branch `fix/backend-hardening-p4`):** the constant-time
+  compare is done (`auth.ts`, SHA-256 digests + `timingSafeEqual`), and /api/*
+  now has a per-client-IP fixed-window rate limit (`RATE_LIMIT_MAX`, default
+  600/min, `0` disables). Still open in this entry: per-tenant keys, rotation.
 
 ## RISK-002 — Bot commits cannot be cryptographically signed
 - **Status:** Open (maintainer decision pending, issue #1)
@@ -38,7 +42,7 @@ Mitigation, Revisit by.
 - **Revisit by:** before this repo gains external consumers.
 
 ## RISK-003 — Buffer re-queue on ClickHouse failure is unbounded
-- **Status:** Accepted (POC)
+- **Status:** Resolved (2026-12-03, branch `fix/backend-hardening-p4`)
 - **Date:** 2026-12-02
 - **Description:** `LogBuffer` prepends failed batches back onto the queue
   (no silent drops), but the queue has no ceiling while ClickHouse stays down.
@@ -47,9 +51,13 @@ Mitigation, Revisit by.
 - **Mitigation:** Add a max-queue policy (drop-oldest + counter metric) before
   production use.
 - **Revisit by:** backend hardening phase (IMPLEMENTATION_PLAN.md P4).
+- **Resolution:** `LogBuffer` now caps its queue (`BUFFER_MAX_QUEUE`, default
+  50 000 rows). Overflow drops the oldest rows and increments a visible
+  `buffer.dropped` counter (one-time stderr warning). The residual loss
+  trade-off is tracked as RISK-007.
 
 ## RISK-004 — RETENTION_DAYS only applies to freshly created tables
-- **Status:** Accepted (POC)
+- **Status:** Resolved (2026-12-03, branch `fix/backend-hardening-p4`)
 - **Date:** 2026-12-02
 - **Description:** Schema uses `CREATE TABLE IF NOT EXISTS` with the TTL baked
   into DDL; changing `RETENTION_DAYS` later does not alter an existing table.
@@ -59,6 +67,11 @@ Mitigation, Revisit by.
   `ALTER TABLE logs MODIFY TTL toDateTime(timestamp) + INTERVAL N DAY` (idempotent),
   or document the manual step. Tracked in IMPLEMENTATION_PLAN.md P4.
 - **Revisit by:** before retention guarantees matter (compliance/PII logs).
+- **Resolution:** `initSchema()` now additionally runs
+  `ALTER TABLE logs MODIFY TTL toDateTime(timestamp) + INTERVAL N DAY` on every
+  startup (metadata-only, idempotent), so `RETENTION_DAYS` is authoritative for
+  existing tables too. The interpolated value is range-validated in
+  `initSchema()` itself, not just `loadConfig()`.
 
 ## RISK-005 — No TLS and no origin restriction for the ingest/query API
 - **Status:** Accepted (compose LAN scope)
@@ -80,3 +93,21 @@ Mitigation, Revisit by.
 - **Impact:** None — reduces RISK-001 blast radius.
 - **Mitigation:** N/A (this entry exists so the omission is visible, not silent).
 - **Revisit by:** n/a.
+
+## RISK-007 — Buffer drops oldest rows during a sustained ClickHouse outage
+- **Status:** Accepted (bounded-loss policy)
+- **Date:** 2026-12-03
+- **Description:** The RISK-003 fix bounds the queue by dropping the OLDEST
+  buffered rows once `BUFFER_MAX_QUEUE` is reached while inserts keep failing.
+  This is deliberately lossy: unbounded buffering traded an OOM crash (which
+  loses everything, including already-ingested data integrity work) for
+  bounded, counted loss of the least-recent rows.
+- **Impact:** During an outage longer than the cap allows to buffer, the
+  oldest not-yet-inserted log rows are lost. The loss is never silent:
+  `buffer.dropped` counts it and a stderr warning fires on first occurrence.
+- **Mitigation:** Raise `BUFFER_MAX_QUEUE` if the host can afford it; the
+  transport already warns on its own drop path; alert on a non-zero
+  `dropped` counter once metrics exist. Same trade-off class as decision 7
+  in IMPLEMENTATION_PLAN.md (transport drops batches on upstream failure).
+- **Revisit by:** disk-backed spill buffer, if log completeness becomes a
+  requirement.
